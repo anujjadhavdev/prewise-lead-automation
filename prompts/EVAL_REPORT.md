@@ -23,7 +23,16 @@ Every `.json` manifest points to a Markdown prompt (`.md`), `docs_ref`, and stri
 | **Live V2 (Jev + Gemini 3.8 Flash)** | Live OpenRouter | **13/30** *(17 hit `402`)* | **100.0% (13/13)** | **100.0%** | **100.0% (5/5)** | — | 100.0% | 0.56–0.78 s (Jev) | \$0.000014 (Jev) |
 | **Live V1 (Free Router)** | Live OpenRouter (`openrouter/free`) | 20/30 *(10 hit `429`)* | 90.0% (18/20) | — | 100.0% (5/5) | — | — | — | \$0.00000 |
 
-> **Note:** Full 30/30 offline metrics are backed by [`docs/eval-results-mock-30.json`](../docs/eval-results-mock-30.json) (loaded by the Monitoring tab). Live OpenRouter V2 achieved 13/13 (100%) before provider credits exhausted (`402 Payment Required`); re-run the live command in Section 5 after topping up OpenRouter credits to replace the live row with 30/30 numbers.
+> **Note:** Full 30/30 offline metrics are backed by [`docs/eval-results-mock-30.json`](../docs/eval-results-mock-30.json) and live 10/10 free-tier results by [`docs/eval-live-free-10.json`](../docs/eval-live-free-10.json) (both loaded by the Monitoring tab). Live OpenRouter V2 on Gemini 3.8 Flash achieved 13/13 (100%) before free starter credit exhausted (`402 Payment Required`); re-run Section 5 after topping up OpenRouter credits for 30/30 paid-tier numbers.
+
+### Why V2 + Jev Cascade Was Chosen (Variant Justification)
+- **V2 (`intent-cot-v2` + `lead-rubric-cot-v2`) over V1 (`intent-compact-v1`):** V1 misclassified student/browsing inquiries (`eval-11`, `eval-12`) as `OUT_OF_SCOPE` instead of `LEAD_INQUIRY -> COLD`, and lacked CoT field-before-score ordering. V2 fixed both while maintaining 100% strict JSON Schema conformance and 5/5 (100%) 3× `±10%` confidence stability.
+- **Jev Fast Gate + Reasoning LLM over single-model:** `typesafe/jev-latest` resolves `GREETING`, `OPT_OUT`, and `OUT_OF_SCOPE` in `0.6–0.8 s` at `\$0.000014`/call with **0 reasoning tokens**, reserving the reasoning model strictly for real leads and escalations.
+
+### How Hot-Lead Recall Is Protected
+1. **No fast-path drops on leads:** The Jev classifier gate never short-circuits `LEAD_INQUIRY` or `ESCALATION` — any message with a service-inquiry signal or confidence `< 0.60` always goes to the reasoning model.
+2. **CoT evidence-first schema:** `LeadScoringOutput` forces `extracted_fields -> signals -> reason -> confidence -> score` so budget, urgency, and authority are extracted before assigning a tier.
+3. **Fail-safe escalation:** Any classification or scoring confidence `< 0.60` deterministically routes to `ESCALATE_HUMAN` (`HANDED_OVER`), never silently dropping a borderline Hot buyer to `COLD` or `OUT_OF_SCOPE`.
 
 ## 3. Confusion Matrix & Per-Class Metrics (30-Lead Benchmark, Offline Mock)
 
