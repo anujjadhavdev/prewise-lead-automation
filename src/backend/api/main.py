@@ -50,6 +50,7 @@ from backend.api.schemas import (
     InstagramWebhookPayload,
     WebhookIngestResponse,
     WebsiteWebhookPayload,
+    normalize_phone,
 )
 from backend.config import Settings, load_settings
 from backend.db.enums import ContactType, EventType, LeadSource
@@ -305,11 +306,21 @@ def create_app(
             )
         ]
         if payload.phone and payload.phone.strip():
+            raw_phone = payload.phone.strip()
+            if raw_phone.isdigit() and len(raw_phone) == 10:
+                raw_phone = f"+91{raw_phone}"
+            try:
+                clean_phone = normalize_phone(raw_phone)
+            except ValueError as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail=str(exc),
+                ) from exc
             contacts.append(
                 UserContact(
                     user_id=user.id,
                     contact_type=ContactType.PHONE,
-                    value=payload.phone.strip(),
+                    value=clean_phone,
                 )
             )
         ig_handle = (
@@ -386,6 +397,18 @@ def create_app(
             else None
         )
         user_email = by_type.get(ContactType.EMAIL)
+        raw_user_phone = by_type.get(ContactType.PHONE)
+        user_phone: str | None = None
+        if raw_user_phone:
+            candidate = (
+                f"+91{raw_user_phone}"
+                if raw_user_phone.isdigit() and len(raw_user_phone) == 10
+                else raw_user_phone
+            )
+            try:
+                user_phone = normalize_phone(candidate)
+            except ValueError:
+                user_phone = None
         normalized_payload: InstagramWebhookPayload | WebsiteWebhookPayload
         if payload.source is LeadSource.WEBSITE:
             if user_email is None:
@@ -400,7 +423,7 @@ def create_app(
                 company=payload.company,
                 role=payload.role,
                 requirement=payload.text,
-                phone=by_type.get(ContactType.PHONE),
+                phone=user_phone,
                 submitted_at=now,
                 skip_email_delivery=skip_email_delivery,
                 delivery_override_email=delivery_override_email,
@@ -429,7 +452,7 @@ def create_app(
                 sender_id=ig_id,
                 sender_name=user.full_name,
                 email=user_email,
-                phone=by_type.get(ContactType.PHONE),
+                phone=user_phone,
                 text=payload.text,
                 timestamp=now,
                 skip_email_delivery=skip_email_delivery,
