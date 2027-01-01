@@ -54,9 +54,18 @@ make render-prompts   # regenerate prompts/CONSTRUCTED_PROMPTS.md
 - **Datasets (205 stage + 112 E2E cases):** [datasets/README.md](./datasets/README.md)
 - **Submission Checklist:** [docs/submission-checklist.md](./docs/submission-checklist.md)
 
-## Assumptions & Disclosure
-- **Confidence Threshold (`0.60`):** Classifications or scores below `0.60` escalate deterministically to a human rep (`ESCALATE_HUMAN`). Chosen to protect B2B Hot-lead recall — reviewing an uncertain inquiry is far cheaper than misrouting a \$10k+ buyer.
-- **Clarifying Questions (max 2, single-turn):** Warm leads receive up to 2 targeted clarifying questions (`warm_follow_up_v1`) to minimize buyer friction; replies arrive as new events and pass through 90-day active-lead deduplication.
-- **Deduplication (`90 days`, `p ≥ 0.80`) & Rate Limit (`3 / 24h`):** Exact match skips repeats at 0 calls; semantic repeats require `≥ 0.80` Jev confidence so follow-ups with new budget/timeline details are never dropped. Per-user 3-messages/24h cap prevents outbound spam.
-- **Simulated External Boundaries:** Instagram profile enrichment (`GET /mock/instagram/profiles/{account_id}/{sender_id}`) and outbound Instagram DMs are simulated; website outbound emails use one-way EmailJS REST API (skipped in Demo UI when no target email is entered).
-- **AI-Tool Disclosure:** AI coding assistants (Antigravity / ChatGPT) were used for implementation, prompt iteration, and test scaffolding; all architecture decisions, schemas, guardrails, and evaluation criteria were reviewed and verified against the codebase.
+## Assumptions (Input Scope)
+- **Instagram DMs:** Each DM is treated as a complete, self-contained message (no multi-turn DM conversation history is analyzed) and text-only (no image, video, or audio attachments).
+- **Instagram Comments:** Post content and captions are ignored; comment replies are treated as self-contained text-only messages (no media attachments).
+- **Multi-Account Identity:** `source_account_id` is stored alongside `sender_id` assuming Prewise may operate multiple Instagram business accounts, with an upstream profile service simulated at `GET /mock/instagram/profiles/{account_id}/{sender_id}`.
+- **Simulated External Boundaries:** Instagram webhook ingestion and outbound DMs are simulated; website outbound emails send live via one-way EmailJS REST API (optional skip in Demo UI when no target email is supplied).
+
+## Design Decisions
+- **Two-Model Cascade (Fast Gate + Reasoning LLM):** `typesafe/jev-latest` handles Guardrails, Classifier fast-path (`GREETING`, `OPT_OUT`, `OUT_OF_SCOPE` at 0 LLM tokens), and 90-day semantic dedup; the reasoning LLM runs only on `LEAD_INQUIRY`, `ESCALATION`, or `< 0.60` confidence with CoT-ordered `strict: true` JSON schemas.
+- **Confidence Gate (`< 0.60` -> Human):** Any classification or score below `0.60` deterministically escalates to a human rep (`ESCALATE_HUMAN`) to protect B2B Hot-lead recall—reviewing an uncertain inquiry is far cheaper than dropping a high-ticket buyer.
+- **Warm Follow-Ups (Max 2 Questions, Single-Turn):** Warm leads receive at most 2 targeted clarifying questions (`warm_follow_up_v1`) to minimize buyer friction; replies arrive as new events and pass through 90-day deduplication.
+- **90-Day Deduplication (`p ≥ 0.80`) & Rate Limit (`3 / 24h`):** Exact matches skip at 0 model calls; semantic duplicates require `≥ 0.80` confidence so follow-ups with new budget/timeline details are never dropped. Per-user 3-messages/24h cap prevents outbound spam.
+- **Deterministic Python Routing & DLQs:** Models never mutate DB state or pick routes directly. Failed jobs retry 3× with exponential backoff before routing to per-stage `-dlq` topics.
+
+## AI-Tool Disclosure
+AI coding assistants (Antigravity / ChatGPT) were used for implementation, prompt iteration, and test scaffolding. All architecture decisions, schemas, guardrails, and evaluation criteria were designed, reviewed, and verified against the codebase.
