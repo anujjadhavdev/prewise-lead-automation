@@ -1,0 +1,98 @@
+[build-system]
+requires = ["setuptools>=69.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "agentic-lead-automation"
+version = "0.1.0"
+description = "Event-driven agentic lead ingestion, qualification, and routing pipeline."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "aiokafka>=0.12.0,<1.0",
+    "alembic>=1.14.0,<2.0",
+    "asyncpg>=0.30.0,<1.0",
+    "detect-secrets>=1.5.0,<2.0",
+    "email-validator>=2.2.0,<3.0",
+    "fastapi>=0.115.0,<1.0",
+    "httpx>=0.28.0,<1.0",
+    "phonenumbers>=8.13.0,<10.0",
+    "pydantic>=2.7,<3.0",
+    "pydantic-settings>=2.6.0,<3.0",
+    "scrubadub>=2.0.0,<3.0",
+    "sqlalchemy[asyncio]>=2.0.36,<3.0",
+    "sqlparse>=0.5.0,<1.0",
+    "structlog>=24.4.0,<27.0",
+    "tenacity>=9.0.0,<10.0",
+    "uvicorn[standard]>=0.32.0,<1.0",
+]
+
+[project.optional-dependencies]
+observability = [
+    "langsmith>=0.3.0,<1.0",
+]
+dev = [
+    "black>=24.10.0",
+    "mypy>=1.13.0",
+    "pytest>=8.3.0",
+    "pytest-asyncio>=0.24.0",
+    "ruff>=0.8.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.black]
+line-length = 100
+target-version = ["py311"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = [
+    "E", "W", "F",   # pycodestyle & pyflakes
+    "I",             # import sorting
+    "B",             # bugbear (common bugs)
+    "UP",            # pyupgrade (modern Python)
+    "SIM",           # simplify
+    "ARG",           # unused arguments
+    "PT",            # pytest style
+]
+ignore = ["E501"]    # let Black handle line length
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+disallow_untyped_defs = true
+disallow_any_generics = true
+warn_unused_ignores = true
+mypy_path = "src"
+plugins = ["pydantic.mypy"]
+
+[[tool.mypy.overrides]]
+module = [
+    "aiokafka",
+    "aiokafka.*",
+    "scrubadub",
+    "scrubadub.*",
+    "detect_secrets",
+    "detect_secrets.*",
+    "sqlparse",
+    "sqlparse.*",
+    "phonenumbers",
+    "phonenumbers.*",
+]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+markers = [
+    "regression: prompt and dataset regression tests (file-based)",
+]
+addopts = "-ra"
