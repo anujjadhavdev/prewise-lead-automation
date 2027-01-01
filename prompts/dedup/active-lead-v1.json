@@ -1,0 +1,15 @@
+{
+  "name": "dedup-jev-v1",
+  "stage": "dedup",
+  "version": "v1",
+  "model_name": "typesafe/jev-latest",
+  "confidence_threshold": 0.8,
+  "output_schema": "JevChoiceDecision",
+  "prompt_file": "active-lead-v1.md",
+  "docs_ref": "prompts/README.md",
+  "question_key": "dedup_verdict",
+  "criteria": {
+    "DUPLICATE_NO_NEW_INFO": "`new_message` repeats, resubmits, or bumps the exact same project inquiry already listed in `existing_active_leads` without adding any meaningful new qualification details (no new budget, timeline, decision-maker role, or technical scope).",
+    "NEW_DETAILS_OR_PROJECT": "`new_message` either introduces a distinct new project/service request OR adds concrete new qualification information (such as budget, launch deadline, role, or API/scope details) to an existing inquiry."
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "name": "classifier-jev-gate-v1",
+  "stage": "classifier",
+  "version": "v1",
+  "model_name": "typesafe/jev-latest",
+  "confidence_threshold": 0.6,
+  "output_schema": "JevChoiceDecision",
+  "prompt_file": "jev-gate-v1.md",
+  "docs_ref": "prompts/README.md",
+  "question_key": "intent",
+  "criteria": {
+    "LEAD_INQUIRY": "`message` asks about or expresses interest in software, AI, chatbot, CRM, or automation services (including Hinglish, developer API specs, gibberish with an embedded request, or student/browsing inquiries).",
+    "GREETING": "`message` is purely a greeting or opener (e.g. 'hi', 'hello', 'hey') with zero service request or complaint.",
+    "ESCALATION": "`message` contains a complaint, billing dispute, refund or legal threat, negative public comment, or an explicit request to speak with a human/manager.",
+    "OPT_OUT": "`message` asks to unsubscribe, stop texting/emailing, or be removed from outreach.",
+    "OUT_OF_SCOPE": "`message` is a pure social-media compliment ('great ad', 'so cool'), pure gibberish with no request, job/internship application, vendor cold pitch, or crypto/SEO spam."
+  }
+}

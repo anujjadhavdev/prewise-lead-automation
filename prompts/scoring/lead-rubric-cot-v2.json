@@ -1,0 +1,11 @@
+{
+  "name": "scoring-lead-rubric-cot-v2",
+  "stage": "scoring",
+  "version": "v2",
+  "model_name": "google/gemini-3.8-flash",
+  "confidence_threshold": 0.6,
+  "output_schema": "LeadScoringOutput",
+  "prompt_file": "lead-rubric-cot-v2.md",
+  "docs_ref": "prompts/README.md",
+  "user_template": "Source={source}\nText={text}"
+}

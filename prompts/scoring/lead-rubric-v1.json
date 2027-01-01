@@ -1,0 +1,11 @@
+{
+  "name": "scoring-lead-rubric-v1",
+  "stage": "scoring",
+  "version": "v1",
+  "model_name": "google/gemini-3.8-flash",
+  "confidence_threshold": 0.6,
+  "output_schema": "LeadScoringOutput",
+  "prompt_file": "lead-rubric-v1.md",
+  "docs_ref": "prompts/README.md",
+  "user_template": "Source: {source}\nSanitised Message:\n{text}"
+}

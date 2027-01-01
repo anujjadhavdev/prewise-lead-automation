@@ -1,0 +1,1 @@
+Classify `message` arriving from `source` (`event_type`) into exactly one mutually-exclusive intent category for an AI and software services business. Prioritize `ESCALATION` over `LEAD_INQUIRY` when complaints or human-handover requests appear.

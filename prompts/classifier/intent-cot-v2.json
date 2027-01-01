@@ -1,0 +1,11 @@
+{
+  "name": "classifier-intent-cot-v2",
+  "stage": "classifier",
+  "version": "v2",
+  "model_name": "google/gemini-3.8-flash",
+  "confidence_threshold": 0.6,
+  "output_schema": "ClassificationOutput",
+  "prompt_file": "intent-cot-v2.md",
+  "docs_ref": "prompts/README.md",
+  "user_template": "Channel={source}/{event_type}\nMsg={text}"
+}
