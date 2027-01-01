@@ -628,6 +628,38 @@
         };
       },
 
+      deliveryStatusBadge(ev) {
+        if (!ev) return { label: "Not sent", cls: "pill-neutral", note: "" };
+        const msgs = ev.outbound_messages || [];
+        if (msgs.length === 0) {
+          return {
+            label: "Not sent",
+            cls: "pill-neutral",
+            note: "No automated email or DM is sent for this outcome.",
+          };
+        }
+        const m = msgs[0];
+        if (m.channel === "EMAIL") {
+          if (m.status === "SENT") {
+            return { label: "Email sent (EmailJS)", cls: "pill-success", note: "Delivered via EmailJS REST API." };
+          }
+          if (m.status === "SKIPPED") {
+            return { label: "Email skipped", cls: "pill-warn", note: "Skipped (no target email provided or rate/opt-out guard)." };
+          }
+          if (m.status === "FAILED") {
+            return { label: "Email failed (DLQ)", cls: "pill-danger", note: "Delivery failed after retries and routed to outbound-messages-dlq." };
+          }
+          return { label: "Email pending", cls: "pill-info", note: "Queued for message_sender worker." };
+        }
+        if (m.status === "SENT") {
+          return { label: "Instagram DM sent (simulated)", cls: "pill-success", note: "Logged as simulated Instagram DM." };
+        }
+        if (m.status === "SKIPPED") {
+          return { label: "Instagram DM skipped", cls: "pill-warn", note: "Skipped by opt-out or rate-limit guard." };
+        }
+        return { label: `${this.humanizeChannel(m.channel)}: ${this.humanizeOutboundStatus(m.status)}`, cls: this.statusClass(m.status), note: "" };
+      },
+
       formatPiiSummary(entities) {
         return entities
           .map((e) => `${LABELS.pii[e.type] || e.type} ×${e.count}`)

@@ -1264,16 +1264,27 @@
           </template>
 
           <!-- 5. Step 4: Actions & Outbound Delivery -->
-          <section class="drawer-card" x-show="drawer.event.outbound_messages.length > 0 || drawer.event.actions.length > 0">
+          <section class="drawer-card">
             <h3 class="drawer-section-title">Step 4 · Actions &amp; Outbound Delivery</h3>
+
+            <div class="live-row">
+              <span class="detail-label">Delivery Status</span>
+              <span
+                class="status-pill"
+                :class="deliveryStatusBadge(drawer.event).cls"
+                x-text="deliveryStatusBadge(drawer.event).label"
+              ></span>
+            </div>
+            <p class="cell-secondary" x-show="deliveryStatusBadge(drawer.event).note" x-text="deliveryStatusBadge(drawer.event).note"></p>
+
             <template x-for="msg in drawer.event.outbound_messages" :key="msg.id">
-              <div class="outbound-item">
+              <div class="text-box" style="margin-top: 10px;">
                 <div class="live-row">
-                  <span class="cell-primary" x-text="humanizeChannel(msg.channel) + ' → ' + (drawer.viewMode === 'private' ? msg.recipient : maskContact(msg.recipient))"></span>
+                  <span class="detail-label" x-text="humanizeChannel(msg.channel) + ' to ' + (drawer.viewMode === 'private' ? msg.recipient : maskContact(msg.recipient))"></span>
                   <span class="status-pill" :class="statusClass(msg.status)" x-text="humanizeOutboundStatus(msg.status)"></span>
                 </div>
-                <p class="body-copy" x-text="msg.body"></p>
-                <div class="audit-meta">
+                <p class="body-copy" style="white-space: pre-line; margin-top: 8px;" x-text="msg.body"></p>
+                <div class="audit-meta" style="margin-top: 8px;">
                   <span x-show="msg.template_id" x-text="'Template: ' + msg.template_id"></span>
                   <span x-show="msg.cc_employee_name" x-text="'CC: ' + msg.cc_employee_name"></span>
                   <span x-text="formatTime(msg.sent_at || msg.created_at)"></span>
@@ -1281,18 +1292,21 @@
               </div>
             </template>
 
-            <ul class="action-list" x-show="drawer.event.actions.length > 0">
-              <template x-for="act in drawer.event.actions" :key="act.id">
-                <li class="action-row">
-                  <div>
-                    <span class="cell-primary" x-text="humanizeAction(act.action_type)"></span>
-                    <span class="mono-enum" x-text="act.action_type"></span>
-                    <p class="cell-secondary" x-show="act.reason" x-text="act.reason"></p>
-                  </div>
-                  <span class="cell-secondary" x-text="formatTime(act.created_at)"></span>
-                </li>
-              </template>
-            </ul>
+            <div class="text-box" x-show="drawer.event.actions.length > 0" style="margin-top: 10px;">
+              <span class="detail-label">Recorded Pipeline Actions</span>
+              <ul class="action-list" style="margin-top: 6px;">
+                <template x-for="act in drawer.event.actions" :key="act.id">
+                  <li class="action-row">
+                    <div>
+                      <span class="cell-primary" x-text="humanizeAction(act.action_type)"></span>
+                      <span class="mono-enum" x-text="act.action_type"></span>
+                      <p class="cell-secondary" x-show="act.reason" x-text="act.reason"></p>
+                    </div>
+                    <span class="cell-secondary" x-text="formatTime(act.created_at)"></span>
+                  </li>
+                </template>
+              </ul>
+            </div>
           </section>
 
           <!-- Private-only Raw Webhook JSON -->
