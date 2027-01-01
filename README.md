@@ -55,6 +55,8 @@ make render-prompts   # regenerate prompts/CONSTRUCTED_PROMPTS.md
 - **Submission Checklist:** [docs/submission-checklist.md](./docs/submission-checklist.md)
 
 ## Assumptions & Disclosure
+- **Confidence Threshold (`0.60`):** Classifications or scores below `0.60` escalate deterministically to a human rep (`ESCALATE_HUMAN`). Chosen to protect B2B Hot-lead recall — reviewing an uncertain inquiry is far cheaper than misrouting a \$10k+ buyer.
+- **Clarifying Questions (max 2, single-turn):** Warm leads receive up to 2 targeted clarifying questions (`warm_follow_up_v1`) to minimize buyer friction; replies arrive as new events and pass through 90-day active-lead deduplication.
+- **Deduplication (`90 days`, `p ≥ 0.80`) & Rate Limit (`3 / 24h`):** Exact match skips repeats at 0 calls; semantic repeats require `≥ 0.80` Jev confidence so follow-ups with new budget/timeline details are never dropped. Per-user 3-messages/24h cap prevents outbound spam.
 - **Simulated External Boundaries:** Instagram profile enrichment (`GET /mock/instagram/profiles/{account_id}/{sender_id}`) and outbound Instagram DMs are simulated; website outbound emails use one-way EmailJS REST API (skipped in Demo UI when no target email is entered).
-- **Single-Turn Warm Follow-Up:** Warm leads receive up to two clarifying questions via template; subsequent replies arrive as new events and pass through 90-day active-lead deduplication.
-- **AI-Tool Disclosure:** Coding and documentation assistance (Antigravity / ChatGPT) was used for implementation, prompt iteration, and test scaffolding; all architecture decisions, schemas, and evaluation criteria were reviewed and verified against the codebase.
+- **AI-Tool Disclosure:** AI coding assistants (Antigravity / ChatGPT) were used for implementation, prompt iteration, and test scaffolding; all architecture decisions, schemas, guardrails, and evaluation criteria were reviewed and verified against the codebase.
