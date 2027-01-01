@@ -615,6 +615,19 @@
         }
       },
 
+      scoringJsonPreview(lead) {
+        if (!lead) return {};
+        return {
+          score: lead.score,
+          confidence: lead.score_confidence,
+          reason: lead.score_reason,
+          signals: lead.score_signals,
+          extracted_fields: lead.extracted_fields,
+          status: lead.status,
+          owner_type: lead.owner_type,
+        };
+      },
+
       formatPiiSummary(entities) {
         return entities
           .map((e) => `${LABELS.pii[e.type] || e.type} ×${e.count}`)
