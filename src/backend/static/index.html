@@ -1,0 +1,1271 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Prewise — Lead Automation Workspace</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.8/dist/cdn.min.js"></script>
+  <script src="/static/app.js"></script>
+</head>
+<body x-data="dashboard()" x-init="init()" @keydown.escape.window="closeDrawer()">
+
+  <!-- Top Navigation -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span class="brand-dot" aria-hidden="true"></span>
+        <span class="brand-name">Prewise</span>
+        <span class="brand-sub">Lead Operations</span>
+      </div>
+
+      <nav class="tabs" role="tablist" aria-label="Workspace views">
+        <button
+          type="button"
+          class="tab"
+          role="tab"
+          id="tab-queue"
+          aria-controls="panel-queue"
+          :aria-selected="activeTab === 'queue'"
+          :class="{ active: activeTab === 'queue' }"
+          @click="switchTab('queue')"
+        >
+          Work Queue
+          <span class="tab-count" x-show="handovers.length > 0" x-text="handovers.length"></span>
+        </button>
+        <button
+          type="button"
+          class="tab"
+          role="tab"
+          id="tab-events"
+          aria-controls="panel-events"
+          :aria-selected="activeTab === 'events'"
+          :class="{ active: activeTab === 'events' }"
+          @click="switchTab('events')"
+        >
+          Events
+        </button>
+        <button
+          type="button"
+          class="tab"
+          role="tab"
+          id="tab-overview"
+          aria-controls="panel-overview"
+          :aria-selected="activeTab === 'overview'"
+          :class="{ active: activeTab === 'overview' }"
+          @click="switchTab('overview')"
+        >
+          Overview
+        </button>
+        <button
+          type="button"
+          class="tab"
+          role="tab"
+          id="tab-monitoring"
+          aria-controls="panel-monitoring"
+          :aria-selected="activeTab === 'monitoring'"
+          :class="{ active: activeTab === 'monitoring' }"
+          @click="switchTab('monitoring')"
+        >
+          Monitoring
+        </button>
+        <button
+          type="button"
+          class="tab"
+          role="tab"
+          id="tab-demo"
+          aria-controls="panel-demo"
+          :aria-selected="activeTab === 'demo'"
+          :class="{ active: activeTab === 'demo' }"
+          @click="switchTab('demo')"
+        >
+          Demo
+        </button>
+      </nav>
+
+      <div class="topbar-meta">
+        <template x-if="config">
+          <div class="meta-group">
+            <span class="meta-chip" x-text="'Email · ' + humanizeEmailProvider(config.email_provider)"></span>
+            <span class="meta-chip" x-text="'LLM · ' + config.llm_provider"></span>
+            <span class="meta-chip" x-show="config.langsmith_tracing">LangSmith · on</span>
+          </div>
+        </template>
+        <button type="button" class="btn-secondary" @click="refreshAll()" :disabled="refreshing">
+          <span x-text="refreshing ? 'Refreshing…' : 'Refresh'"></span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Non-blocking stale-data / sync warning -->
+  <div class="banner banner-warn" role="status" aria-live="polite" x-show="syncWarning" x-cloak>
+    <span x-text="syncWarning"></span>
+    <button type="button" class="btn-link" @click="refreshAll()">Retry</button>
+  </div>
+
+  <main class="workspace">
+
+    <!-- ==================== TAB 1: WORK QUEUE (DEFAULT) ==================== -->
+    <section
+      id="panel-queue"
+      role="tabpanel"
+      aria-labelledby="tab-queue"
+      x-show="activeTab === 'queue'"
+    >
+      <!-- Section A: Human Handover Queue -->
+      <div class="section-block">
+        <div class="section-header">
+          <div>
+            <h1 class="page-title">Needs Human Attention</h1>
+            <p class="section-subtitle">
+              Hot consultations, sensitive escalations, low-confidence classifications, and pipeline failures.
+            </p>
+          </div>
+          <span class="count-label" x-text="handovers.length + ' open'"></span>
+        </div>
+
+        <template x-if="loading.handovers && handovers.length === 0">
+          <div class="state-box">Loading handover queue…</div>
+        </template>
+
+        <template x-if="errors.handovers">
+          <div class="state-box state-error" role="alert">
+            <span x-text="errors.handovers"></span>
+            <button type="button" class="btn-secondary" @click="loadHandovers()">Retry</button>
+          </div>
+        </template>
+
+        <template x-if="!loading.handovers && !errors.handovers && handovers.length === 0">
+          <div class="state-box state-empty">
+            <p class="empty-title">Queue is clear</p>
+            <p class="empty-copy">No leads or escalations currently require human action.</p>
+            <button type="button" class="btn-secondary" @click="switchTab('demo')">
+              Run synthetic demo lead
+            </button>
+          </div>
+        </template>
+
+        <div class="surface table-wrap" x-show="handovers.length > 0">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Contact</th>
+                <th>Signal / Score</th>
+                <th>Status</th>
+                <th>Confidence</th>
+                <th>Owner</th>
+                <th>Next Action</th>
+                <th class="col-right">Received</th>
+              </tr>
+            </thead>
+            <tbody>
+              <template x-for="ev in handovers" :key="ev.id">
+                <tr
+                  class="row-clickable"
+                  tabindex="0"
+                  role="button"
+                  @click="openEvent(ev.id)"
+                  @keydown.enter.prevent="openEvent(ev.id)"
+                  @keydown.space.prevent="openEvent(ev.id)"
+                >
+                  <td>
+                    <div class="cell-primary" x-text="ev.user_name || 'Unknown contact'"></div>
+                    <div class="cell-secondary" x-text="humanizeSource(ev.source) + ' · ' + truncate(ev.text, 64)"></div>
+                  </td>
+                  <td>
+                    <span
+                      class="score-label"
+                      :class="scoreClass(ev.lead ? ev.lead.score : null)"
+                      x-text="ev.lead && ev.lead.score ? humanizeScore(ev.lead.score) : (ev.classification ? humanizeIntent(ev.classification.intent) : 'Unscored')"
+                    ></span>
+                  </td>
+                  <td>
+                    <span
+                      class="status-pill"
+                      :class="statusClass(ev.lead ? ev.lead.status : ev.status)"
+                      x-text="ev.lead ? humanizeLeadStatus(ev.lead.status) : humanizeEventStatus(ev.status)"
+                    ></span>
+                  </td>
+                  <td>
+                    <div class="confidence-cell" x-show="eventConfidence(ev) !== null">
+                      <span class="confidence-num" x-text="formatPercent(eventConfidence(ev))"></span>
+                      <div class="confidence-bar" aria-hidden="true">
+                        <div class="confidence-fill" :style="'width:' + Math.round((eventConfidence(ev) || 0) * 100) + '%'"></div>
+                      </div>
+                      <span class="gated-note" x-show="isEventGated(ev)">Gated</span>
+                    </div>
+                    <span class="cell-secondary" x-show="eventConfidence(ev) === null">—</span>
+                  </td>
+                  <td>
+                    <span class="cell-primary" x-text="eventOwner(ev)"></span>
+                  </td>
+                  <td>
+                    <span class="next-action" x-text="ev.next_action"></span>
+                  </td>
+                  <td class="col-right cell-secondary" x-text="formatTime(ev.created_at)"></td>
+                </tr>
+              </template>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Section B: Filterable Leads Table -->
+      <div class="section-block">
+        <div class="section-header">
+          <div>
+            <h2 class="section-title">All Leads</h2>
+            <p class="section-subtitle">Qualified inquiries with deterministic lifecycle status and owner.</p>
+          </div>
+          <div class="filters">
+            <label class="sr-only" for="filter-score">Filter by score</label>
+            <select id="filter-score" class="select-input" x-model="filters.score">
+              <option value="ALL">All scores</option>
+              <option value="HOT">Hot</option>
+              <option value="WARM">Warm</option>
+              <option value="COLD">Cold</option>
+            </select>
+
+            <label class="sr-only" for="filter-status">Filter by status</label>
+            <select id="filter-status" class="select-input" x-model="filters.status">
+              <option value="ALL">All statuses</option>
+              <option value="NEW">New</option>
+              <option value="SCORED">Scored</option>
+              <option value="FOLLOW_UP_SENT">Follow-up sent</option>
+              <option value="HANDED_OVER">Handed over</option>
+              <option value="CLOSED">Closed</option>
+            </select>
+
+            <label class="sr-only" for="filter-owner">Filter by owner</label>
+            <select id="filter-owner" class="select-input" x-model="filters.owner">
+              <option value="ALL">All owners</option>
+              <option value="HUMAN">Human</option>
+              <option value="AI_AGENT">AI Agent</option>
+            </select>
+          </div>
+        </div>
+
+        <template x-if="loading.leads && leads.length === 0">
+          <div class="state-box">Loading leads…</div>
+        </template>
+
+        <template x-if="errors.leads">
+          <div class="state-box state-error" role="alert">
+            <span x-text="errors.leads"></span>
+            <button type="button" class="btn-secondary" @click="loadLeads()">Retry</button>
+          </div>
+        </template>
+
+        <template x-if="!loading.leads && !errors.leads && filteredLeads().length === 0">
+          <div class="state-box state-empty">
+            <p class="empty-title" x-text="leads.length === 0 ? 'No leads yet' : 'No matching leads'"></p>
+            <p class="empty-copy" x-text="leads.length === 0 ? 'Send a synthetic lead from the Demo tab to observe qualification and scoring.' : 'Try clearing one of the active filters.'"></p>
+          </div>
+        </template>
+
+        <div class="surface table-wrap" x-show="filteredLeads().length > 0">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Lead</th>
+                <th>Score</th>
+                <th>Status</th>
+                <th>Confidence</th>
+                <th>Owner</th>
+                <th>Next Action</th>
+                <th class="col-right">Updated</th>
+              </tr>
+            </thead>
+            <tbody>
+              <template x-for="lead in filteredLeads()" :key="lead.id">
+                <tr
+                  class="row-clickable"
+                  tabindex="0"
+                  role="button"
+                  @click="openEvent(lead.event_id)"
+                  @keydown.enter.prevent="openEvent(lead.event_id)"
+                  @keydown.space.prevent="openEvent(lead.event_id)"
+                >
+                  <td>
+                    <div class="cell-primary" x-text="lead.user_name || 'Unnamed lead'"></div>
+                    <div class="cell-secondary" x-text="humanizeSource(lead.source) + (lead.user_email ? ' · ' + lead.user_email : '')"></div>
+                  </td>
+                  <td>
+                    <span
+                      class="score-label"
+                      :class="scoreClass(lead.score)"
+                      x-text="lead.score ? humanizeScore(lead.score) : 'Unscored'"
+                    ></span>
+                  </td>
+                  <td>
+                    <span
+                      class="status-pill"
+                      :class="statusClass(lead.status)"
+                      x-text="humanizeLeadStatus(lead.status)"
+                    ></span>
+                  </td>
+                  <td>
+                    <div class="confidence-cell" x-show="lead.score_confidence !== null">
+                      <span class="confidence-num" x-text="formatPercent(lead.score_confidence)"></span>
+                      <div class="confidence-bar" aria-hidden="true">
+                        <div class="confidence-fill" :style="'width:' + Math.round((lead.score_confidence || 0) * 100) + '%'"></div>
+                      </div>
+                    </div>
+                    <span class="cell-secondary" x-show="lead.score_confidence === null">—</span>
+                  </td>
+                  <td>
+                    <span class="cell-primary" x-text="lead.assigned_employee_name || (lead.owner_type === 'AI_AGENT' ? 'AI Agent' : 'Unassigned')"></span>
+                  </td>
+                  <td>
+                    <span class="next-action" x-text="lead.next_action"></span>
+                  </td>
+                  <td class="col-right cell-secondary" x-text="formatTime(lead.updated_at)"></td>
+                </tr>
+              </template>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 2: EVENTS (DIAGNOSTICS) ==================== -->
+    <section
+      id="panel-events"
+      role="tabpanel"
+      aria-labelledby="tab-events"
+      x-show="activeTab === 'events'"
+      x-cloak
+    >
+      <div class="section-header">
+        <div>
+          <h1 class="page-title">Pipeline Events</h1>
+          <p class="section-subtitle">Full audit stream across ingestion, guardrails, classification, and delivery.</p>
+        </div>
+        <div class="filters">
+          <label class="sr-only" for="event-search">Search events</label>
+          <input
+            id="event-search"
+            type="search"
+            class="text-input"
+            placeholder="Filter by contact or message…"
+            x-model="filters.eventQuery"
+          />
+          <label class="sr-only" for="event-status-filter">Filter by event status</label>
+          <select id="event-status-filter" class="select-input" x-model="filters.eventStatus">
+            <option value="ALL">All statuses</option>
+            <option value="queued">Queued</option>
+            <option value="processed">Processed</option>
+            <option value="ignored">Blocked</option>
+            <option value="failed">Failed</option>
+          </select>
+        </div>
+      </div>
+
+      <template x-if="loading.events && events.length === 0">
+        <div class="state-box">Loading events…</div>
+      </template>
+
+      <template x-if="errors.events">
+        <div class="state-box state-error" role="alert">
+          <span x-text="errors.events"></span>
+          <button type="button" class="btn-secondary" @click="loadEvents()">Retry</button>
+        </div>
+      </template>
+
+      <template x-if="!loading.events && !errors.events && filteredEvents().length === 0">
+        <div class="state-box state-empty">
+          <p class="empty-title">No matching events</p>
+          <p class="empty-copy">Adjust your search or send a synthetic event from the Demo tab.</p>
+        </div>
+      </template>
+
+      <div class="surface table-wrap" x-show="filteredEvents().length > 0">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Contact &amp; Message</th>
+              <th>Guardrail</th>
+              <th>Intent</th>
+              <th>Status</th>
+              <th>Next Action</th>
+              <th class="col-right">Time</th>
+            </tr>
+          </thead>
+          <tbody>
+            <template x-for="ev in filteredEvents()" :key="ev.id">
+              <tr
+                class="row-clickable"
+                tabindex="0"
+                role="button"
+                @click="openEvent(ev.id)"
+                @keydown.enter.prevent="openEvent(ev.id)"
+                @keydown.space.prevent="openEvent(ev.id)"
+              >
+                <td>
+                  <div class="cell-primary" x-text="(ev.user_name || 'Unknown') + ' · ' + humanizeSource(ev.source)"></div>
+                  <div class="cell-secondary" x-text="truncate(ev.text, 72)"></div>
+                </td>
+                <td>
+                  <span
+                    class="status-pill"
+                    :class="ev.guardrail ? (ev.guardrail.verdict === 'PASS' ? 'pill-success' : 'pill-danger') : 'pill-neutral'"
+                    x-text="ev.guardrail ? humanizeVerdict(ev.guardrail.verdict) : 'Pending'"
+                  ></span>
+                </td>
+                <td>
+                  <span class="cell-primary" x-text="ev.classification ? humanizeIntent(ev.classification.intent) : '—'"></span>
+                </td>
+                <td>
+                  <div class="signal-list">
+                    <template x-for="b in eventOutcomeBadges(ev)" :key="b.label">
+                      <span class="status-pill" :class="b.cls" x-text="b.label"></span>
+                    </template>
+                  </div>
+                </td>
+                <td>
+                  <span class="next-action" x-text="ev.next_action"></span>
+                </td>
+                <td class="col-right cell-secondary" x-text="formatTime(ev.created_at)"></td>
+              </tr>
+            </template>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 3: OVERVIEW ==================== -->
+    <section
+      id="panel-overview"
+      role="tabpanel"
+      aria-labelledby="tab-overview"
+      x-show="activeTab === 'overview'"
+      x-cloak
+    >
+      <div class="section-header">
+        <div>
+          <h1 class="page-title">System Overview</h1>
+          <p class="section-subtitle">Live counts across ingestion, qualification, guardrails, and EmailJS delivery.</p>
+        </div>
+      </div>
+
+      <template x-if="loading.overview && !overview">
+        <div class="state-box">Loading metrics…</div>
+      </template>
+
+      <template x-if="errors.overview">
+        <div class="state-box state-error" role="alert">
+          <span x-text="errors.overview"></span>
+          <button type="button" class="btn-secondary" @click="loadOverview()">Retry</button>
+        </div>
+      </template>
+
+      <template x-if="overview">
+        <div>
+          <div class="kpi-grid">
+            <div class="kpi-card">
+              <span class="kpi-label">Hot Leads</span>
+              <span class="kpi-value kpi-hot" x-text="overview.hot_leads"></span>
+              <span class="kpi-note" x-text="overview.total_leads + ' total leads'"></span>
+            </div>
+            <div class="kpi-card">
+              <span class="kpi-label">Human Handovers</span>
+              <span class="kpi-value" x-text="overview.handed_over_leads"></span>
+              <span class="kpi-note" x-text="overview.escalations + ' escalations'"></span>
+            </div>
+            <div class="kpi-card">
+              <span class="kpi-label">Emails Sent</span>
+              <span class="kpi-value" x-text="overview.sent_outbound"></span>
+              <span class="kpi-note" x-text="overview.skipped_outbound + ' skipped · ' + overview.failed_outbound + ' failed'"></span>
+            </div>
+            <div class="kpi-card">
+              <span class="kpi-label">
+                Guardrail Blocks
+                <span
+                  class="info-tip"
+                  role="button"
+                  tabindex="0"
+                  aria-label="Guardrail Blocks info"
+                  data-tip="Inbound events blocked by blacklist, opt-out, prompt-injection, or abusive profanity checks before reaching sales."
+                >&#9432;</span>
+              </span>
+              <span class="kpi-value" x-text="overview.guardrail_blocks"></span>
+              <span class="kpi-note" x-text="overview.duplicates_skipped + ' duplicates skipped'"></span>
+            </div>
+          </div>
+
+          <div class="surface summary-strip">
+            <div class="summary-item">
+              <span class="summary-label">Total events</span>
+              <span class="summary-val" x-text="overview.total_events"></span>
+            </div>
+            <div class="summary-item">
+              <span class="summary-label">Processed</span>
+              <span class="summary-val" x-text="overview.processed_events"></span>
+            </div>
+            <div class="summary-item">
+              <span class="summary-label">Queued</span>
+              <span class="summary-val" x-text="overview.queued_events"></span>
+            </div>
+            <div class="summary-item">
+              <span class="summary-label">Warm / Cold</span>
+              <span class="summary-val" x-text="overview.warm_leads + ' / ' + overview.cold_leads"></span>
+            </div>
+            <div class="summary-item">
+              <span class="summary-label">Failed (DLQ)</span>
+              <span class="summary-val" x-text="overview.failed_events"></span>
+            </div>
+          </div>
+        </div>
+      </template>
+    </section>
+
+    <!-- ==================== TAB 4: MONITORING & BENCHMARKS ==================== -->
+    <section
+      id="panel-monitoring"
+      role="tabpanel"
+      aria-labelledby="tab-monitoring"
+      x-show="activeTab === 'monitoring'"
+      x-cloak
+    >
+      <div class="section-header">
+        <div>
+          <h1 class="page-title">LLM Monitoring &amp; Prompt Benchmarks</h1>
+          <p class="section-subtitle">
+            Non-PII telemetry for model spend, latency, tokens, retries, and saved V1 vs. V2 prompt evaluations.
+          </p>
+        </div>
+        <span
+          class="status-pill"
+          :class="monitoring && monitoring.langsmith_enabled ? 'pill-success' : 'pill-neutral'"
+          x-text="monitoring && monitoring.langsmith_enabled ? 'LangSmith: Connected' : 'LangSmith: Off (local telemetry)'"
+        ></span>
+      </div>
+
+      <template x-if="loading.monitoring && !monitoring">
+        <div class="state-box">Loading monitoring telemetry…</div>
+      </template>
+
+      <template x-if="errors.monitoring">
+        <div class="state-box state-error" role="alert">
+          <span x-text="errors.monitoring"></span>
+          <button type="button" class="btn-secondary" @click="loadMonitoring()">Retry</button>
+        </div>
+      </template>
+
+      <template x-if="monitoring">
+        <div>
+          <div class="kpi-grid">
+            <div class="kpi-card">
+              <span class="kpi-label">
+                Total LLM Spend
+                <span
+                  class="info-tip"
+                  role="button"
+                  tabindex="0"
+                  aria-label="Total LLM Spend info"
+                  data-tip="Cumulative USD billed by OpenRouter across all logged model calls (fast gates + reasoning LLM)."
+                >&#9432;</span>
+              </span>
+              <span class="kpi-value" x-text="'$' + monitoring.total_cost_usd.toFixed(4)"></span>
+              <span class="kpi-note" x-text="monitoring.total_calls + ' model calls logged'"></span>
+            </div>
+            <div class="kpi-card">
+              <span class="kpi-label">
+                Model Turnaround (Avg / p95)
+                <span
+                  class="info-tip"
+                  role="button"
+                  tabindex="0"
+                  aria-label="Model Turnaround info"
+                  data-tip="Single-call API response time (NOT total pipeline time). Avg = mean across individual model calls; p95 = 95% of calls finish faster than this."
+                >&#9432;</span>
+              </span>
+              <span class="kpi-value" x-text="formatSeconds(monitoring.avg_latency_ms) + ' / ' + formatSeconds(monitoring.p95_latency_ms)"></span>
+              <span class="kpi-note" x-text="fastVsReasoningNote(monitoring)"></span>
+            </div>
+            <div class="kpi-card">
+              <span class="kpi-label">
+                Tokens (In / Out)
+                <span
+                  class="info-tip"
+                  role="button"
+                  tabindex="0"
+                  aria-label="Tokens info"
+                  data-tip="Total input + output tokens used by reasoning LLM calls. Fast decision gates do not consume chat tokens."
+                >&#9432;</span>
+              </span>
+              <span class="kpi-value" x-text="(monitoring.total_prompt_tokens + monitoring.total_completion_tokens).toLocaleString()"></span>
+              <span class="kpi-note" x-text="monitoring.total_cached_tokens.toLocaleString() + ' cached tokens'"></span>
+            </div>
+            <div class="kpi-card">
+              <span class="kpi-label">
+                Last-10 Turnaround Time
+                <span
+                  class="info-tip"
+                  role="button"
+                  tabindex="0"
+                  aria-label="Last-10 Turnaround Time info"
+                  data-tip="Average TOTAL end-to-end time from webhook receipt to final reply or action across the last 10 events (speed-to-lead)."
+                >&#9432;</span>
+              </span>
+              <span class="kpi-value" x-text="monitoring.last10_avg_e2e_ms !== null ? formatSeconds(monitoring.last10_avg_e2e_ms) : '—'"></span>
+              <span class="kpi-note" x-text="'Last-10 error rate: ' + formatPercent(monitoring.last10_error_rate)"></span>
+            </div>
+          </div>
+
+          <div class="section-block">
+            <div class="section-header">
+              <div>
+                <h2 class="section-title">Worker Health &amp; Errors</h2>
+                <p class="section-subtitle">Per-worker failure count, error rate, retries, and latest error to pinpoint where events fail.</p>
+              </div>
+            </div>
+            <div class="surface table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Worker</th>
+                    <th>Kafka Topic</th>
+                    <th>Calls</th>
+                    <th>Retries</th>
+                    <th>Errors</th>
+                    <th>Error Rate</th>
+                    <th>Last Error</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <template x-for="wk in monitoring.by_worker" :key="wk.worker">
+                    <tr>
+                      <td class="cell-primary" x-text="wk.worker"></td>
+                      <td class="cell-secondary" x-text="wk.topic"></td>
+                      <td class="confidence-num" x-text="wk.calls"></td>
+                      <td class="confidence-num" x-text="wk.retries"></td>
+                      <td>
+                        <span
+                          class="status-pill"
+                          :class="wk.errors > 0 ? 'pill-danger' : 'pill-success'"
+                          x-text="wk.errors"
+                        ></span>
+                      </td>
+                      <td class="confidence-num" x-text="formatPercent(wk.error_rate)"></td>
+                      <td class="cell-secondary" x-text="wk.last_error || 'Healthy'"></td>
+                    </tr>
+                  </template>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="section-block">
+            <div class="section-header">
+              <div>
+                <h2 class="section-title">Last 10 Events — Speed-to-Lead &amp; Reliability</h2>
+                <p class="section-subtitle">End-to-end processing/reply time, LLM latency, retries, and spend per recent event.</p>
+              </div>
+            </div>
+            <template x-if="monitoring.recent_event_metrics.length === 0">
+              <div class="state-box state-empty">
+                <p class="empty-title">No recent events yet</p>
+                <p class="empty-copy">Send a synthetic lead from the Demo tab to measure live speed-to-lead.</p>
+              </div>
+            </template>
+            <div class="surface table-wrap" x-show="monitoring.recent_event_metrics.length > 0">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Contact</th>
+                    <th>Status</th>
+                    <th>Speed-to-Lead</th>
+                    <th>LLM Latency</th>
+                    <th>Retries</th>
+                    <th>Outcome</th>
+                    <th class="col-right">Spend</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <template x-for="rm in monitoring.recent_event_metrics" :key="rm.event_id">
+                    <tr class="row-clickable" tabindex="0" role="button" @click="openEvent(rm.event_id)" @keydown.enter.prevent="openEvent(rm.event_id)" @keydown.space.prevent="openEvent(rm.event_id)">
+                      <td>
+                        <div class="cell-primary" x-text="rm.user_name || 'Unknown'"></div>
+                        <div class="cell-secondary" x-text="humanizeSource(rm.source) + ' · ' + formatTime(rm.created_at)"></div>
+                      </td>
+                      <td>
+                        <span class="status-pill" :class="statusClass(rm.status)" x-text="humanizeEventStatus(rm.status)"></span>
+                      </td>
+                      <td class="confidence-num" x-text="rm.end_to_end_ms !== null ? formatSeconds(rm.end_to_end_ms) : 'In flight'"></td>
+                      <td class="confidence-num" x-text="formatSeconds(rm.llm_latency_ms)"></td>
+                      <td class="confidence-num" x-text="rm.retries"></td>
+                      <td class="next-action">
+                        <span x-text="(rm.replied ? 'Replied · ' : '') + rm.next_action"></span>
+                        <span class="cell-secondary" x-show="rm.failed_worker" x-text="' · Failed in ' + rm.failed_worker"></span>
+                      </td>
+                      <td class="col-right confidence-num" x-text="'$' + rm.llm_cost_usd.toFixed(5)"></td>
+                    </tr>
+                  </template>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="section-block">
+            <div class="section-header">
+              <div>
+                <h2 class="section-title">Model Spend &amp; Turnaround by Pipeline Stage</h2>
+                <p class="section-subtitle">Model-agnostic pipeline stages (swappable backends; DLQ errors tracked in Worker Health above).</p>
+              </div>
+            </div>
+            <div class="surface table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Stage</th>
+                    <th>Active Model</th>
+                    <th>Calls</th>
+                    <th>Avg Turnaround</th>
+                    <th>Tokens</th>
+                    <th class="col-right">Spend</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <template x-for="st in monitoring.by_stage" :key="st.stage">
+                    <tr>
+                      <td class="cell-primary" x-text="st.stage"></td>
+                      <td class="cell-secondary" x-text="st.model_name || '—'"></td>
+                      <td class="confidence-num" x-text="st.calls"></td>
+                      <td class="confidence-num" x-text="st.calls > 0 ? formatSeconds(st.avg_latency_ms) : '—'"></td>
+                      <td class="confidence-num" x-text="st.total_tokens.toLocaleString()"></td>
+                      <td class="col-right confidence-num" x-text="'$' + st.total_cost_usd.toFixed(5)"></td>
+                    </tr>
+                  </template>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="section-block">
+            <div class="section-header">
+              <div>
+                <h2 class="section-title">Prompt Benchmark Comparison</h2>
+                <p class="section-subtitle">Saved eval_harness results comparing prompt versions on accuracy, Hot recall, conformance, and cost.</p>
+              </div>
+            </div>
+            <template x-if="monitoring.eval_benchmarks.length === 0">
+              <div class="state-box state-empty">
+                <p class="empty-title">No saved benchmark files</p>
+                <p class="empty-copy">Run eval_harness with --output docs/eval-live-30.json to populate this table.</p>
+              </div>
+            </template>
+            <div class="surface table-wrap" x-show="monitoring.eval_benchmarks.length > 0">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Variant (Classifier + Scoring)</th>
+                    <th>Model</th>
+                    <th>Routing</th>
+                    <th>Score Acc</th>
+                    <th>Hot Recall</th>
+                    <th>Conformance</th>
+                    <th>Avg Latency</th>
+                    <th class="col-right">Cost</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <template x-for="bm in monitoring.eval_benchmarks" :key="bm.source_file + bm.classifier_prompt + bm.scoring_prompt">
+                    <tr>
+                      <td>
+                        <div class="cell-primary" x-text="bm.classifier_prompt + ' + ' + bm.scoring_prompt"></div>
+                        <div class="cell-secondary" x-text="bm.source_file + ' · ' + bm.total_cases + ' cases · ' + bm.failure_count + ' failures'"></div>
+                      </td>
+                      <td class="cell-secondary" x-text="bm.reasoning_model"></td>
+                      <td class="confidence-num" x-text="formatPercent(bm.routing_accuracy)"></td>
+                      <td class="confidence-num" x-text="formatPercent(bm.score_accuracy)"></td>
+                      <td class="confidence-num" x-text="formatPercent(bm.hot_recall)"></td>
+                      <td class="confidence-num" x-text="formatPercent(bm.conformance_rate)"></td>
+                      <td class="confidence-num" x-text="formatSeconds(bm.avg_latency_ms)"></td>
+                      <td class="col-right confidence-num" x-text="'$' + bm.cost_usd.toFixed(5)"></td>
+                    </tr>
+                  </template>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </template>
+    </section>
+
+    <!-- ==================== TAB 5: DEMO SIMULATOR ==================== -->
+    <section
+      id="panel-demo"
+      role="tabpanel"
+      aria-labelledby="tab-demo"
+      x-show="activeTab === 'demo'"
+      x-cloak
+    >
+      <div class="section-header">
+        <div>
+          <h1 class="page-title">Synthetic Lead Demo</h1>
+          <p class="section-subtitle">
+            Exercise the live Kafka pipeline with synthetic contacts and reserved example data only.
+          </p>
+        </div>
+      </div>
+
+      <div class="demo-grid">
+        <form class="surface demo-form" @submit.prevent="submitDemo()">
+          <div class="field">
+            <div class="live-row">
+              <label class="field-label" for="demo-user">Synthetic contact</label>
+              <button
+                type="button"
+                class="btn-secondary"
+                @click="demo.showNewUser = !demo.showNewUser; demo.newUserError = ''"
+                x-text="demo.showNewUser ? 'Cancel' : '+ New contact'"
+              ></button>
+            </div>
+            <select id="demo-user" class="select-input full-width" x-model="demo.userId" required>
+              <option value="" disabled>Select a demo contact…</option>
+              <template x-for="u in users" :key="u.id">
+                <option :value="u.id" x-text="(u.full_name || 'Unnamed') + (u.is_opted_out ? ' (opted out)' : '')"></option>
+              </template>
+            </select>
+            <p class="field-error" x-show="errors.users" x-text="errors.users"></p>
+
+            <div class="text-box" x-show="demo.showNewUser" x-cloak style="margin-top: 10px;">
+              <span class="detail-label">Create synthetic contact</span>
+              <div class="kv-grid" style="margin-top: 8px;">
+                <input
+                  type="text"
+                  class="text-input full-width"
+                  placeholder="Full name (e.g. Rohan Mehta)"
+                  x-model="demo.newUser.fullName"
+                />
+                <input
+                  type="email"
+                  class="text-input full-width"
+                  placeholder="Email (e.g. rohan@demo.example.com)"
+                  x-model="demo.newUser.email"
+                />
+                <input
+                  type="text"
+                  class="text-input full-width"
+                  placeholder="Phone optional (e.g. +919800000001)"
+                  x-model="demo.newUser.phone"
+                />
+                <input
+                  type="text"
+                  class="text-input full-width"
+                  placeholder="IG handle optional (e.g. rohan.demo)"
+                  x-model="demo.newUser.instagramId"
+                />
+              </div>
+              <div class="form-actions" style="margin-top: 8px;">
+                <button
+                  type="button"
+                  class="btn-primary"
+                  :disabled="demo.creatingUser || !demo.newUser.fullName.trim() || !demo.newUser.email.trim()"
+                  @click="createDemoUser()"
+                  x-text="demo.creatingUser ? 'Creating…' : 'Create & Select'"
+                ></button>
+              </div>
+              <p class="field-error" x-show="demo.newUserError" x-text="demo.newUserError"></p>
+            </div>
+          </div>
+
+          <div class="field">
+            <span class="field-label">Channel</span>
+            <div class="segmented" role="radiogroup" aria-label="Channel">
+              <button
+                type="button"
+                class="seg-btn"
+                role="radio"
+                :aria-checked="demo.source === 'website'"
+                :class="{ active: demo.source === 'website' }"
+                @click="demo.source = 'website'; demo.eventType = 'web_form'"
+              >Website form</button>
+              <button
+                type="button"
+                class="seg-btn"
+                role="radio"
+                :aria-checked="demo.source === 'instagram' && demo.eventType === 'dm'"
+                :class="{ active: demo.source === 'instagram' && demo.eventType === 'dm' }"
+                @click="demo.source = 'instagram'; demo.eventType = 'dm'"
+              >Instagram DM</button>
+              <button
+                type="button"
+                class="seg-btn"
+                role="radio"
+                :aria-checked="demo.source === 'instagram' && demo.eventType === 'comment'"
+                :class="{ active: demo.source === 'instagram' && demo.eventType === 'comment' }"
+                @click="demo.source = 'instagram'; demo.eventType = 'comment'"
+              >Instagram comment</button>
+            </div>
+          </div>
+
+          <div class="field">
+            <span class="field-label">Synthetic presets</span>
+            <div class="preset-row">
+              <template x-for="preset in presets" :key="preset.id">
+                <button
+                  type="button"
+                  class="preset-chip"
+                  @click="applyPreset(preset)"
+                  x-text="preset.label"
+                ></button>
+              </template>
+            </div>
+          </div>
+
+          <div class="field">
+            <label class="field-label" for="demo-email">Send real email to (optional)</label>
+            <input
+              id="demo-email"
+              type="email"
+              class="text-input full-width"
+              placeholder="Leave blank to skip actual email send"
+              x-model="demo.overrideEmail"
+            />
+            <p class="cell-secondary">
+              If provided, EmailJS sends a real email when the pipeline routes to an automated reply:
+              <strong>Hot</strong> (booking link), <strong>Warm</strong> (clarifying questions), or
+              <strong>Greeting</strong>. Cold, out-of-scope, opt-out, blocked, duplicate, and human-escalated
+              events never send an automated email. Leave blank to run the full pipeline and skip EmailJS.
+            </p>
+          </div>
+
+          <div class="field">
+            <label class="field-label" for="demo-text">Message / requirement</label>
+            <textarea
+              id="demo-text"
+              class="textarea-input"
+              rows="5"
+              required
+              placeholder="Choose a synthetic preset above or type a test inquiry…"
+              x-model="demo.text"
+            ></textarea>
+          </div>
+
+          <div class="form-actions">
+            <button type="submit" class="btn-primary" :disabled="demo.sending || !demo.userId || !demo.text.trim()">
+              <span x-text="demo.sending ? 'Sending…' : 'Send to Pipeline'"></span>
+            </button>
+            <button
+              type="button"
+              class="btn-secondary"
+              x-show="selectedDemoUser() && (selectedDemoUser().is_opted_out || selectedDemoUser().is_blacklisted)"
+              @click="resetDemoUserFlags()"
+            >
+              Reset opt-out / blacklist
+            </button>
+          </div>
+
+          <div class="state-box state-error" role="alert" x-show="demo.error" x-text="demo.error"></div>
+        </form>
+
+        <!-- Live Journey Card -->
+        <div class="surface demo-live" aria-live="polite">
+          <div class="live-row" style="margin-bottom: 10px;">
+            <div class="drawer-section-title" style="margin-bottom: 0;">Live Pipeline Run</div>
+            <button
+              type="button"
+              class="btn-secondary"
+              x-show="demo.activeEvent || demo.polling"
+              @click="clearDemoRun()"
+            >Clear</button>
+          </div>
+
+          <template x-if="!demo.activeEvent && !demo.polling">
+            <p class="empty-copy">
+              Submit a synthetic preset to watch guardrails, PII redaction, classification, scoring, and EmailJS delivery in real time.
+            </p>
+          </template>
+
+          <template x-if="demo.polling && !demo.activeEvent">
+            <p class="empty-copy">Queued in Kafka — waiting for workers…</p>
+          </template>
+
+          <template x-if="demo.activeEvent">
+            <div class="live-summary">
+              <div class="live-row">
+                <span class="detail-label">Event status</span>
+                <span class="status-pill" :class="statusClass(demo.activeEvent.status)" x-text="humanizeEventStatus(demo.activeEvent.status)"></span>
+              </div>
+              <div class="live-row" x-show="demo.activeEvent.guardrail">
+                <span class="detail-label">Guardrail</span>
+                <span
+                  class="status-pill"
+                  :class="demo.activeEvent.guardrail && demo.activeEvent.guardrail.verdict === 'PASS' ? 'pill-success' : 'pill-danger'"
+                  x-text="demo.activeEvent.guardrail ? humanizeVerdict(demo.activeEvent.guardrail.verdict) : ''"
+                ></span>
+              </div>
+              <div class="live-row" x-show="demo.activeEvent.guardrail && demo.activeEvent.guardrail.pii_entities.length > 0">
+                <span class="detail-label">Redacted PII</span>
+                <span class="cell-primary" x-text="formatPiiSummary(demo.activeEvent.guardrail.pii_entities)"></span>
+              </div>
+              <div class="live-row" x-show="demo.activeEvent.classification">
+                <span class="detail-label">Intent</span>
+                <span class="cell-primary" x-text="demo.activeEvent.classification ? humanizeIntent(demo.activeEvent.classification.intent) + ' (' + formatPercent(demo.activeEvent.classification.confidence) + ')' : ''"></span>
+              </div>
+              <div class="live-row" x-show="demo.activeEvent.lead">
+                <span class="detail-label">Lead score</span>
+                <span
+                  class="score-label"
+                  :class="scoreClass(demo.activeEvent.lead ? demo.activeEvent.lead.score : null)"
+                  x-text="demo.activeEvent.lead && demo.activeEvent.lead.score ? humanizeScore(demo.activeEvent.lead.score) : 'Pending'"
+                ></span>
+              </div>
+              <div class="live-row">
+                <span class="detail-label">Outcome</span>
+                <div class="signal-list">
+                  <template x-for="b in eventOutcomeBadges(demo.activeEvent)" :key="b.label">
+                    <span class="status-pill" :class="b.cls" x-text="b.label"></span>
+                  </template>
+                </div>
+              </div>
+              <div class="live-row">
+                <span class="detail-label">Next action</span>
+                <span class="next-action" x-text="demo.activeEvent.next_action"></span>
+              </div>
+
+              <div class="live-footer">
+                <button type="button" class="btn-secondary" @click="openEvent(demo.activeEvent.id)">
+                  Inspect full audit &amp; redaction
+                </button>
+              </div>
+            </div>
+          </template>
+
+          <p class="field-error" x-show="demo.pollWarning" x-text="demo.pollWarning"></p>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- ==================== DETAIL DRAWER ==================== -->
+  <div class="drawer-backdrop" x-show="drawer.open" x-cloak @click="closeDrawer()"></div>
+  <aside
+    class="drawer"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="drawer-title"
+    x-show="drawer.open"
+    x-cloak
+  >
+    <div class="drawer-header">
+      <div>
+        <h2 id="drawer-title" class="drawer-title" x-text="drawer.event ? (drawer.event.user_name || 'Event Detail') : 'Event Detail'"></h2>
+        <p class="cell-secondary" x-show="drawer.event" x-text="drawer.event ? humanizeSource(drawer.event.source) + ' · ' + formatTime(drawer.event.created_at) : ''"></p>
+      </div>
+      <button type="button" class="btn-icon" aria-label="Close detail drawer" x-ref="drawerClose" @click="closeDrawer()">✕</button>
+    </div>
+
+    <div class="drawer-body">
+      <template x-if="drawer.loading">
+        <div class="state-box">Loading event detail…</div>
+      </template>
+
+      <template x-if="drawer.error">
+        <div class="state-box state-error" role="alert" x-text="drawer.error"></div>
+      </template>
+
+      <template x-if="drawer.event && !drawer.loading">
+        <div class="drawer-sections">
+
+          <!-- View Mode Toggle: Public (Release) vs Private (Demo / PII) -->
+          <div class="drawer-card">
+            <div class="live-row">
+              <span class="detail-label">Visibility Mode</span>
+              <div class="segmented" role="radiogroup" aria-label="Detail visibility mode">
+                <button
+                  type="button"
+                  class="seg-btn"
+                  role="radio"
+                  :aria-checked="drawer.viewMode === 'public'"
+                  :class="{ active: drawer.viewMode === 'public' }"
+                  @click="drawer.viewMode = 'public'"
+                >Public View (Release)</button>
+                <button
+                  type="button"
+                  class="seg-btn"
+                  role="radio"
+                  :aria-checked="drawer.viewMode === 'private'"
+                  :class="{ active: drawer.viewMode === 'private' }"
+                  @click="drawer.viewMode = 'private'"
+                >Private View (Demo / PII)</button>
+              </div>
+            </div>
+            <p class="cell-secondary" x-show="drawer.viewMode === 'public'">
+              Release-safe view: raw inbound PII, webhook payloads, and full recipient addresses stay hidden.
+            </p>
+            <p class="field-error" x-show="drawer.viewMode === 'private'">
+              Demo / Internal Audit View: displays raw inbound PII, unmasked recipients, and full webhook JSON.
+            </p>
+          </div>
+
+          <!-- 1. Decision Summary -->
+          <div class="decision-grid">
+            <div class="decision-item">
+              <span class="detail-label">Score / Label</span>
+              <span
+                class="score-label"
+                :class="scoreClass(drawer.event.lead ? drawer.event.lead.score : null)"
+                x-text="drawer.event.lead && drawer.event.lead.score ? humanizeScore(drawer.event.lead.score) : (drawer.event.classification ? humanizeIntent(drawer.event.classification.intent) : 'Pending')"
+              ></span>
+            </div>
+            <div class="decision-item">
+              <span class="detail-label">Status</span>
+              <span
+                class="status-pill"
+                :class="statusClass(drawer.event.lead ? drawer.event.lead.status : drawer.event.status)"
+                x-text="drawer.event.lead ? humanizeLeadStatus(drawer.event.lead.status) : humanizeEventStatus(drawer.event.status)"
+              ></span>
+            </div>
+            <div class="decision-item">
+              <span class="detail-label">Confidence</span>
+              <span class="confidence-num" x-text="eventConfidence(drawer.event) !== null ? formatPercent(eventConfidence(drawer.event)) : '—'"></span>
+            </div>
+            <div class="decision-item">
+              <span class="detail-label">Next Action</span>
+              <span class="next-action" x-text="drawer.event.next_action"></span>
+            </div>
+          </div>
+
+          <!-- 2. Step 1: Guardrails & PII Redaction -->
+          <section class="drawer-card">
+            <h3 class="drawer-section-title">Step 1 · Guardrails &amp; PII Redaction</h3>
+            <template x-if="!drawer.event.guardrail">
+              <p class="cell-secondary">Pending or failed before guardrail completion.</p>
+            </template>
+            <template x-if="drawer.event.guardrail">
+              <div>
+                <div class="live-row">
+                  <span class="detail-label">Verdict</span>
+                  <span
+                    class="status-pill"
+                    :class="drawer.event.guardrail.verdict === 'PASS' ? 'pill-success' : 'pill-danger'"
+                    x-text="humanizeVerdict(drawer.event.guardrail.verdict) + ' (' + drawer.event.guardrail.verdict_reason + ')'"
+                  ></span>
+                </div>
+                <div class="live-row">
+                  <span class="detail-label">Injection score</span>
+                  <span class="confidence-num" x-text="drawer.event.guardrail.injection_score.toFixed(2)"></span>
+                </div>
+                <div class="live-row">
+                  <span class="detail-label">Detected PII</span>
+                  <span class="cell-primary" x-text="drawer.event.guardrail.pii_entities.length ? formatPiiSummary(drawer.event.guardrail.pii_entities) : 'None detected'"></span>
+                </div>
+
+                <div class="text-box" x-show="drawer.event.guardrail.pii_entities.length > 0">
+                  <span class="detail-label">Stored pii_entities (JSONB)</span>
+                  <pre class="mono-text" x-text="formatJson(drawer.event.guardrail.pii_entities)"></pre>
+                </div>
+
+                <div class="text-box">
+                  <span class="detail-label">Sanitized message (safe for LLM &amp; release)</span>
+                  <p class="mono-text" x-text="drawer.event.guardrail.sanitised_text"></p>
+                </div>
+              </div>
+            </template>
+
+            <div class="text-box" x-show="drawer.viewMode === 'private'">
+              <span class="detail-label">Raw inbound message (Confidential / PII)</span>
+              <p class="mono-text" x-text="drawer.event.text"></p>
+            </div>
+          </section>
+
+          <!-- 3. Step 2: Intent Classification -->
+          <section class="drawer-card" x-show="drawer.event.classification">
+            <h3 class="drawer-section-title">Step 2 · Intent Classification</h3>
+            <template x-if="drawer.event.classification">
+              <div class="audit-block">
+                <div class="live-row">
+                  <span class="detail-label">Intent</span>
+                  <span class="cell-primary" x-text="humanizeIntent(drawer.event.classification.intent) + ' · ' + formatPercent(drawer.event.classification.confidence)"></span>
+                </div>
+                <p class="body-copy" x-text="drawer.event.classification.reason"></p>
+                <div class="audit-meta">
+                  <span x-text="'Model: ' + drawer.event.classification.model_name"></span>
+                  <span x-text="'Prompt: ' + drawer.event.classification.prompt_version"></span>
+                  <span x-text="'Enum: ' + drawer.event.classification.intent"></span>
+                </div>
+              </div>
+            </template>
+          </section>
+
+          <!-- 4. Step 3: Qualification & Scoring -->
+          <template x-if="drawer.event.lead">
+            <section class="drawer-card">
+              <h3 class="drawer-section-title">Step 3 · Qualification &amp; Scoring</h3>
+              <p class="body-copy" x-text="drawer.event.lead.score_reason || 'Not scored yet.'"></p>
+
+              <div class="text-box" x-show="drawer.event.lead.score_signals.length > 0">
+                <span class="detail-label">Scoring signals</span>
+                <div class="signal-list">
+                  <template x-for="sig in drawer.event.lead.score_signals" :key="sig">
+                    <span class="signal-tag" :title="sig" x-text="humanizeSignal(sig)"></span>
+                  </template>
+                </div>
+              </div>
+
+              <dl class="kv-grid">
+                <template x-for="entry in extractedFieldRows(drawer.event.lead.extracted_fields)" :key="entry.label">
+                  <div class="kv-row">
+                    <dt x-text="entry.label"></dt>
+                    <dd x-text="entry.label === 'Contact' && drawer.viewMode === 'public' ? maskContact(entry.value) : entry.value"></dd>
+                  </div>
+                </template>
+              </dl>
+
+              <div class="audit-meta" x-show="drawer.event.lead.scoring_model_name">
+                <span x-text="'Scoring model: ' + drawer.event.lead.scoring_model_name"></span>
+                <span x-text="'Prompt: ' + drawer.event.lead.scoring_prompt_version"></span>
+              </div>
+            </section>
+          </template>
+
+          <!-- 5. Step 4: Actions & Outbound Delivery -->
+          <section class="drawer-card" x-show="drawer.event.outbound_messages.length > 0 || drawer.event.actions.length > 0">
+            <h3 class="drawer-section-title">Step 4 · Actions &amp; Outbound Delivery</h3>
+            <template x-for="msg in drawer.event.outbound_messages" :key="msg.id">
+              <div class="outbound-item">
+                <div class="live-row">
+                  <span class="cell-primary" x-text="humanizeChannel(msg.channel) + ' → ' + (drawer.viewMode === 'private' ? msg.recipient : maskContact(msg.recipient))"></span>
+                  <span class="status-pill" :class="statusClass(msg.status)" x-text="humanizeOutboundStatus(msg.status)"></span>
+                </div>
+                <p class="body-copy" x-text="msg.body"></p>
+                <div class="audit-meta">
+                  <span x-show="msg.template_id" x-text="'Template: ' + msg.template_id"></span>
+                  <span x-show="msg.cc_employee_name" x-text="'CC: ' + msg.cc_employee_name"></span>
+                  <span x-text="formatTime(msg.sent_at || msg.created_at)"></span>
+                </div>
+              </div>
+            </template>
+
+            <ul class="action-list" x-show="drawer.event.actions.length > 0">
+              <template x-for="act in drawer.event.actions" :key="act.id">
+                <li class="action-row">
+                  <div>
+                    <span class="cell-primary" x-text="humanizeAction(act.action_type)"></span>
+                    <span class="mono-enum" x-text="act.action_type"></span>
+                    <p class="cell-secondary" x-show="act.reason" x-text="act.reason"></p>
+                  </div>
+                  <span class="cell-secondary" x-text="formatTime(act.created_at)"></span>
+                </li>
+              </template>
+            </ul>
+          </section>
+
+          <!-- Private-only Raw Webhook JSON -->
+          <section class="drawer-card" x-show="drawer.viewMode === 'private'">
+            <h3 class="drawer-section-title">Raw Webhook Payload (Private / Demo Only)</h3>
+            <pre class="mono-text" x-text="formatJson(drawer.event.raw_payload)"></pre>
+          </section>
+
+        </div>
+      </template>
+    </div>
+  </aside>
+
+</body>
+</html>
